@@ -446,7 +446,7 @@
     {"id": "width/sinhala-script", "text": "ආහාර", "width": {"wcwidth": 3, "unicode": 3, "no_zwj": 3, "unicode_wide": 4}},
     {"id": "width/all-ending-words-from-text", "text": "समाप\u094dत끝จบముగ\u0c3fంపుಅಂತ\u0ccdಯઅ\u0a82ત", "width": {"wcwidth": 16, "unicode": 16, "no_zwj": 16, "unicode_wide": 21}},
     {"id": "width/complex-text-with-emojis-and-multiple-scripts", "text": "The 🌟 journey: स\u0902स\u094dक\u0943ति meets 漢字 🎋", "width": {"wcwidth": 34, "unicode": 34, "no_zwj": 34, "unicode_wide": 35}},
-    {"id": "width/soft-hyphen-takes-a-cell", "text": "a\u00ad", "width": 2},
+    {"id": "width/soft-hyphen-is-zero-width", "text": "a\u00ad", "width": 1},
     {"id": "width/hangul-choseong-filler-keeps-its-width", "text": "a\u115f\u1161b", "methods": ["unicode", "no_zwj", "unicode_wide"], "width": 4},
     {"id": "width/hangul-jungseong-filler-keeps-its-width", "text": "a\u1160b", "methods": ["unicode", "no_zwj", "unicode_wide"], "width": 3}
   ]

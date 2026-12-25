@@ -553,7 +553,7 @@ test.each<[string, string | string[], string[], TestRendererOptions?]>([
   ["wraps wide characters by display cells", "一二三四五\n", ["一二三四:9", "五:2\n"]],
   ["keeps emoji and grapheme clusters", "ok👍🏽 👩‍🚀 e\u0301\n", ["ok👍🏽 👩‍🚀 e\u0301:9\n"]],
   ["keeps VS16 on a text base", "#\ufe0f1\ufe0f\u20e3B C\n", ["#\ufe0f1\ufe0f\u20e3B C:7\n"]],
-  ["counts a soft hyphen", "A\u00adB C\n", ["A\u00adB C:5\n"]],
+  ["hides a soft hyphen", "A\u00adB C\n", ["AB C:4\n"]],
   ["hides C0 and C1 controls", "a\x07b\u0080\u009fc\n", ["abc:3\n"]],
   ["counts a ZWJ family by code point under wcwidth", "A👨‍👩‍👧B\n", ["A👨‍👩‍👧B:8\n"], wcwidth],
   ["counts a modifier and a mark under wcwidth", "A👍🏽e\u0301😀B\n", ["A👍🏽e\u0301😀B:9\n"], wcwidth],

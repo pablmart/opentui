@@ -442,9 +442,11 @@ inline fn eawToWidth(cp: u21, eaw: uucode.types.EastAsianWidth) i16 {
         else => {},
     }
 
-    // Terminals draw a default-ignorable code point in no cell, but the soft hyphen in one. The
-    // conjoining jamo fillers U+115F and U+1160 keep their widths: they start a Hangul syllable cluster.
-    if (cp != 0x00AD and cp != 0x115F and cp != 0x1160 and uucode.get(.is_default_ignorable, cp)) return 0;
+    // The soft hyphen is an optional line-break marker: it occupies no cell unless the
+    // line actually breaks there, in which case the renderer draws a hyphen. The conjoining
+    // jamo fillers U+115F and U+1160 keep their widths: they start a Hangul syllable cluster.
+    if (cp == 0x00AD) return 0;
+    if (cp != 0x115F and cp != 0x1160 and uucode.get(.is_default_ignorable, cp)) return 0;
 
     // Terminals draw every other code point in one cell, text-default emoji too; VS16 widens those per grapheme.
     return if (eaw == .fullwidth or eaw == .wide) 2 else 1;

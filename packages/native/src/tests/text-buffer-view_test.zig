@@ -1213,6 +1213,68 @@ test "TextBufferView word wrapping - hyphenated words" {
     try std.testing.expect(wrapped_count >= 2);
 }
 
+test "TextBufferView word wrapping - soft hyphen is optional at the wrap" {
+    var pools = TestPools.init(std.testing.allocator);
+    defer pools.deinit();
+
+    var tb = try TextBuffer.init(std.testing.allocator, &pools.graphemes, &pools.links, .wcwidth);
+    defer tb.deinit();
+
+    var view = try TextBufferView.init(std.testing.allocator, tb);
+    defer view.deinit();
+
+    try tb.setText("hy\u{00AD}phen\u{00AD}ation wrap");
+
+    view.setWrapMode(.word);
+    view.setWrapWidth(10);
+    const lines = view.getVirtualLines();
+
+    try std.testing.expectEqual(@as(usize, 2), lines.len);
+    // "hyphen" plus the optional hyphen drawn at the wrap.
+    try std.testing.expectEqual(@as(u32, 7), lines[0].width_cols);
+    try std.testing.expect(lines[0].soft_hyphen_visible);
+    try std.testing.expect(lines[0].endsWithSoftHyphen(tb.memRegistry()));
+    try std.testing.expectEqual(@as(u32, 10), lines[1].width_cols);
+    try std.testing.expect(!lines[1].soft_hyphen_visible);
+    try std.testing.expect(!lines[1].endsWithSoftHyphen(tb.memRegistry()));
+
+    // Unwrapped text reserves no hyphen cell. A soft hyphen elsewhere in the buffer must
+    // not narrow unrelated lines either.
+    try tb.setText("hy\u{00AD}phen abcdefghij");
+    view.setWrapWidth(10);
+    const narrow = view.getVirtualLines();
+    try std.testing.expectEqual(@as(usize, 2), narrow.len);
+    try std.testing.expectEqual(@as(u32, 7), narrow[0].width_cols);
+    try std.testing.expect(!narrow[0].soft_hyphen_visible);
+    // The soft hyphen in the first word must not narrow this unrelated line.
+    try std.testing.expectEqual(@as(u32, 10), narrow[1].width_cols);
+    try std.testing.expect(!narrow[1].soft_hyphen_visible);
+
+    try tb.setText("hy\u{00AD}phen");
+    view.setWrapWidth(20);
+    const wide = view.getVirtualLines();
+    try std.testing.expectEqual(@as(usize, 1), wide.len);
+    try std.testing.expectEqual(@as(u32, 6), wide[0].width_cols);
+    try std.testing.expect(!wide[0].soft_hyphen_visible);
+
+    // If the optional hyphen would need an eleventh cell, the wrap stays but no
+    // hyphen is drawn and the line does not overflow.
+    try tb.setText("abcdefghij\u{00AD}x");
+    view.setWrapWidth(10);
+    const full = view.getVirtualLines();
+    try std.testing.expectEqual(@as(usize, 2), full.len);
+    try std.testing.expectEqual(@as(u32, 10), full[0].width_cols);
+    try std.testing.expect(!full[0].soft_hyphen_visible);
+
+    // A soft hyphen at the end of the text is not a wrap and draws nothing.
+    try tb.setText("abc\u{00AD}");
+    view.setWrapWidth(20);
+    const ending = view.getVirtualLines();
+    try std.testing.expectEqual(@as(usize, 1), ending.len);
+    try std.testing.expectEqual(@as(u32, 3), ending[0].width_cols);
+    try std.testing.expect(!ending[0].soft_hyphen_visible);
+}
+
 test "TextBufferView word wrapping - punctuation boundaries" {
     var pools = TestPools.init(std.testing.allocator);
     defer pools.deinit();

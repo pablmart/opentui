@@ -168,6 +168,8 @@ pub const VirtualLine = struct {
     is_truncated: bool,
     ellipsis_col: u32,
     truncation_suffix_col_start: u32,
+    /// The line wraps at a soft hyphen and has room to draw its optional hyphen.
+    soft_hyphen_visible: bool,
 
     pub fn init() VirtualLine {
         return .{
@@ -179,6 +181,7 @@ pub const VirtualLine = struct {
             .is_truncated = false,
             .ellipsis_col = 0,
             .truncation_suffix_col_start = 0,
+            .soft_hyphen_visible = false,
         };
     }
 
@@ -189,6 +192,17 @@ pub const VirtualLine = struct {
             try self.chunks.ensureUnusedCapacity(allocator, 1);
         }
         self.chunks.appendAssumeCapacity(chunk);
+    }
+
+    /// A line that ends in a soft hyphen draws an optional hyphen in its last cell.
+    pub fn endsWithSoftHyphen(self: *const VirtualLine, mem_registry: *const tb.MemRegistry) bool {
+        const chunks = self.chunks.items;
+        if (chunks.len == 0) return false;
+        const last = chunks[chunks.len - 1];
+        const bytes = last.chunk.getBytes(mem_registry);
+        const end = last.byte_start_in_chunk + last.byte_len;
+        if (end < 2 or end > bytes.len) return false;
+        return bytes[end - 2] == 0xC2 and bytes[end - 1] == 0xAD;
     }
 };
 
@@ -1495,14 +1509,17 @@ pub const UnifiedTextBufferView = struct {
     /// maps it to the insertion gap after that cell.
     fn maxLocalXOnVisualLine(self: *const Self, vlines: []const VirtualLine, vline_idx: usize) u32 {
         const vline = &vlines[vline_idx];
-        if (vline.width_cols == 0) return 0;
+        // The optional hyphen is drawn in a reserved cell that has no source cell. Keep
+        // selection endpoints on the source text instead of advancing into the next line.
+        const content_width = vline.width_cols - @intFromBool(vline.soft_hyphen_visible);
+        if (content_width == 0) return 0;
         if (self.selection_occupancy == .cell and vline_idx + 1 < vlines.len) {
             const next_vline = &vlines[vline_idx + 1];
             if (next_vline.source_line == vline.source_line) {
-                return vline.width_cols - 1;
+                return content_width - 1;
             }
         }
-        return vline.width_cols;
+        return content_width;
     }
 
     fn coordsToCharOffset(self: *Self, x: i32, y: i32) ?u32 {
@@ -2111,6 +2128,7 @@ pub const UnifiedTextBufferView = struct {
             line_idx: u32 = 0,
             source_line_col_offset: u32 = 0,
             current_vline_width_cols: u32 = 0,
+            current_vline_ends_soft_hyphen: bool = false,
             current_vline: if (calculation == .render) VirtualLine else void = if (calculation == .render) VirtualLine.init() else {},
             current_line_first_vline_idx: if (calculation == .render) u32 else void = if (calculation == .render) 0 else {},
             current_line_vline_count: if (calculation == .render) u32 else void = if (calculation == .render) 0 else {},
@@ -2141,7 +2159,7 @@ pub const UnifiedTextBufferView = struct {
                     wctx.current_vline.source_line = wctx.line_idx;
                     wctx.current_vline.source_col_start = wctx.source_line_col_offset;
                 }
-                try wctx.recordVirtualLine();
+                try wctx.recordVirtualLine(true);
 
                 if (comptime calculation == .render) wctx.current_line_vline_count += 1;
 
@@ -2151,18 +2169,32 @@ pub const UnifiedTextBufferView = struct {
                     wctx.current_vline.document_cell_offset = wctx.document_cell_offset;
                 }
                 wctx.current_vline_width_cols = 0;
+                wctx.current_vline_ends_soft_hyphen = false;
                 wctx.current_wrap_width = wctx.wrap_w;
             }
 
-            fn recordVirtualLine(wctx: *@This()) Allocator.Error!void {
+            fn recordVirtualLine(wctx: *@This(), wrapped: bool) Allocator.Error!void {
+                // A soft hyphen is zero-width in the text. Only a line that actually wraps at
+                // one, with a cell to spare, draws the optional hyphen. The end of a logical
+                // line is not a wrap, even when the text ends in U+00AD.
+                const soft_hyphen_visible = wrapped and wctx.current_vline_ends_soft_hyphen and
+                    wctx.current_vline_width_cols < wctx.lineWrapWidth();
                 if (comptime calculation == .measure) {
                     wctx.line_rows += 1;
-                    wctx.line_width = @max(wctx.line_width, wctx.current_vline_width_cols);
+                    wctx.line_width = @max(
+                        wctx.line_width,
+                        wctx.current_vline_width_cols + @intFromBool(soft_hyphen_visible),
+                    );
                 } else {
                     const out = wctx.result;
-                    try out.virtual_lines.append(wctx.allocator, wctx.current_vline);
-                    try out.cached_line_starts.append(wctx.allocator, wctx.current_vline.document_cell_offset);
-                    try out.cached_line_widths.append(wctx.allocator, wctx.current_vline.width_cols);
+                    var vline = wctx.current_vline;
+                    if (soft_hyphen_visible) {
+                        vline.soft_hyphen_visible = true;
+                        vline.width_cols += 1;
+                    }
+                    try out.virtual_lines.append(wctx.allocator, vline);
+                    try out.cached_line_starts.append(wctx.allocator, vline.document_cell_offset);
+                    try out.cached_line_widths.append(wctx.allocator, vline.width_cols);
                     try out.cached_line_sources.append(wctx.allocator, wctx.line_idx);
                     try out.cached_line_wrap_indices.append(wctx.allocator, wctx.current_line_vline_count);
                 }
@@ -2182,6 +2214,12 @@ pub const UnifiedTextBufferView = struct {
                             last.width_cols += width_cols;
                             wctx.document_cell_offset += width_cols;
                             wctx.current_vline_width_cols += width_cols;
+                            wctx.current_vline_ends_soft_hyphen = chunkEndsWithSoftHyphen(
+                                wctx,
+                                chunk,
+                                last.byte_start_in_chunk,
+                                last.byte_len,
+                            );
                             return;
                         }
                     }
@@ -2198,6 +2236,15 @@ pub const UnifiedTextBufferView = struct {
                 }
                 wctx.document_cell_offset += width_cols;
                 wctx.current_vline_width_cols += width_cols;
+                wctx.current_vline_ends_soft_hyphen = chunkEndsWithSoftHyphen(wctx, chunk, byte_start, byte_len);
+            }
+
+            fn chunkEndsWithSoftHyphen(wctx: *@This(), chunk: *const TextChunk, byte_start: u32, byte_len: u32) bool {
+                if (byte_len < 2) return false;
+                const bytes = chunk.getBytes(wctx.text_buffer.memRegistry());
+                const end = byte_start + byte_len;
+                if (end > bytes.len) return false;
+                return bytes[end - 2] == 0xC2 and bytes[end - 1] == 0xAD;
             }
 
             inline fn addVirtualChunkSticky(wctx: *@This(), chunk: *const TextChunk, byte_start: u32, byte_len: u32, col_start: u32, width_cols: u32) bool {
@@ -2761,7 +2808,7 @@ pub const UnifiedTextBufferView = struct {
                         wctx.current_vline.source_line = wctx.line_idx;
                         wctx.current_vline.source_col_start = wctx.source_line_col_offset;
                     }
-                    wctx.recordVirtualLine() catch {
+                    wctx.recordVirtualLine(false) catch {
                         wctx.failed = true;
                         return;
                     };
@@ -2808,6 +2855,7 @@ pub const UnifiedTextBufferView = struct {
                 wctx.line_idx += 1;
                 wctx.source_line_col_offset = 0;
                 wctx.current_vline_width_cols = 0;
+                wctx.current_vline_ends_soft_hyphen = false;
                 wctx.current_wrap_width = wctx.wrap_w;
                 if (comptime calculation == .render) {
                     wctx.current_vline = VirtualLine.init();

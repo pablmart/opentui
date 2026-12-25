@@ -1,6 +1,6 @@
 {
   "format": [
-    "Code point runs [first, last, cells] with the cells a terminal draws each code point of the run in, alone, under every width method. first and last are hexadecimal. Read by packages/native/src/tests/utf8_test.zig, packages/core/src/tests/text-corpus.test.ts and packages/rust/crates/opentui/tests/text_corpus.rs."
+    "Code point runs [first, last, cells] with the cells a terminal draws each code point of the run in, alone, under every width method. first and last are hexadecimal. U+00AD is zero-width here because OpenTUI renders it only when a line breaks at it. Read by packages/native/src/tests/utf8_test.zig, packages/core/src/tests/text-corpus.test.ts and packages/rust/crates/opentui/tests/text_corpus.rs."
   ],
   "runs": [
     ["0000", "0000", 0],
@@ -9,7 +9,9 @@
     ["0020", "007E", 1],
     ["0080", "0080", 0],
     ["0090", "0090", 0],
-    ["00A0", "024F", 1],
+    ["00A0", "00AC", 1],
+    ["00AD", "00AD", 0],
+    ["00AE", "024F", 1],
     ["2000", "200A", 1],
     ["200B", "200B", 0],
     ["200D", "200D", 0],

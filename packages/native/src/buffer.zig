@@ -2868,6 +2868,17 @@ pub const OptimizedBuffer = struct {
                 if (chunk == &layout_view.ellipsis_chunk) mark_base = null;
             }
 
+            // A soft hyphen is zero-width in the text, so a line that wraps at one
+            // draws the visible hyphen in the cell reserved at the end of the line.
+            if (!vline.is_truncated and vline.soft_hyphen_visible and
+                currentX >= 0 and currentX < @as(i32, @intCast(self.width)) and
+                rendered_col_in_vline >= horizontal_offset and
+                rendered_col_in_vline < horizontal_offset + viewport_width and
+                self.isPointInScissor(currentX, currentY))
+            {
+                _ = try self.drawTextBufferGrapheme(checked, "-", 1, @intCast(currentX), @intCast(currentY), lineFg, lineBg, lineAttributes);
+            }
+
             const is_last_vline_of_logical_line = (slice_idx + 1 >= virtual_lines[firstVisibleLine..lastPossibleLine].len) or
                 (virtual_lines[firstVisibleLine..lastPossibleLine][slice_idx + 1].source_line != vline.source_line);
 

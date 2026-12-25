@@ -1975,6 +1975,80 @@ describe("TextRenderable Selection", () => {
       expect(frame).toMatchSnapshot()
     })
 
+    it("should render soft hyphens only where the line wraps", async () => {
+      await createTextRenderable(currentRenderer, {
+        content: "hy\u00adphen\u00adation wrap",
+        wrapMode: "word",
+        width: 10,
+      })
+
+      const lines = captureFrame()
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0)
+
+      expect(lines).toEqual(["hyphen-", "ation wrap"])
+    })
+
+    it("should keep the reserved hyphen cell from selecting into the next line", async () => {
+      const { text } = await createTextRenderable(currentRenderer, {
+        content: "hy\u00adphen\u00adation wrap",
+        wrapMode: "word",
+        width: 10,
+        selectable: true,
+      })
+
+      await currentMouse.drag(text.x, text.y, text.x + 7, text.y)
+      await renderOnce()
+
+      expect(text.getSelectedText()).toBe("hy\u00adphen")
+    })
+
+    it("should not reserve a cell for soft hyphens that do not wrap", async () => {
+      await createTextRenderable(currentRenderer, {
+        content: "hy\u00adphen abcdefghij",
+        wrapMode: "word",
+        width: 10,
+      })
+
+      const lines = captureFrame()
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0)
+
+      expect(lines).toEqual(["hyphen", "abcdefghij"])
+    })
+
+    it("should omit a soft hyphen when the line has no cell left for it", async () => {
+      await createTextRenderable(currentRenderer, {
+        content: "abcdefghij\u00adx",
+        wrapMode: "word",
+        width: 10,
+      })
+
+      const lines = captureFrame()
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0)
+
+      expect(lines).toEqual(["abcdefghij", "x"])
+    })
+
+    it("should not draw a soft hyphen at the end of the text", async () => {
+      await createTextRenderable(currentRenderer, {
+        content: "abc\u00ad",
+        wrapMode: "word",
+        width: 20,
+      })
+
+      const lines = captureFrame()
+        .split("\n")
+        .map((line) => line.trimEnd())
+        .filter((line) => line.length > 0)
+
+      expect(lines).toEqual(["abc"])
+    })
+
     it("regression #651: should keep multi-byte UTF-8 words intact when wrapping in word mode", async () => {
       resize(80, 24)
 
